@@ -22,7 +22,7 @@ st.title("🔋 온도에 따른 ESS 충전량과 방전량 분석")
 
 st.write(
     """
-    2024년부터 2025년까지 대전시의 ESS 충전량과 방전량,
+    2024년부터 2025년까지 대전시의 ESS 월간 충전량과 방전량,
     월평균기온을 비교하여 온도에 따른 ESS 운영량의 변화 추세를 분석합니다.
     """
 )
@@ -76,7 +76,7 @@ ESS_2025_PATH = find_file(
 )
 
 TEMP_PATH = find_file(
-    "ta_20261127150836.csv",
+    "ta_20261127152528.csv",
     "ta_*.csv"
 )
 
@@ -114,17 +114,13 @@ with st.expander("📁 데이터 파일 업로드 및 확인"):
 # 4. CSV 읽기
 # =========================================================
 
-
-
 def read_csv_flexible(source):
 
-    # 파일 내용을 바이트로 읽기
     if hasattr(source, "getvalue"):
         raw_data = source.getvalue()
     else:
         raw_data = Path(source).read_bytes()
 
-    # 실제 파일 인코딩에 맞춰 읽기
     for encoding in ["utf-8-sig", "cp949", "euc-kr"]:
 
         try:
@@ -146,6 +142,7 @@ def read_csv_flexible(source):
     raise ValueError(
         "CSV 파일의 인코딩 또는 형식을 확인해 주세요."
     )
+
 
 # =========================================================
 # 5. 날짜 및 숫자 변환 함수
@@ -243,7 +240,6 @@ def load_ess(source_2024, source_2025):
                 + ", ".join(missing)
             )
 
-        # 대전시 데이터만 선택
         df["지역"] = df["지역"].astype(str).str.strip()
 
         df = df[
@@ -253,12 +249,10 @@ def load_ess(source_2024, source_2025):
             )
         ].copy()
 
-        # 날짜 변환
         df["날짜"] = df["거래일"].apply(
             parse_daily_date
         )
 
-        # 충전량과 방전량 숫자 변환
         df["충전량"] = to_number(
             df["충전량 합계(kWh)"]
         )
@@ -267,7 +261,6 @@ def load_ess(source_2024, source_2025):
             df["방전량 합계(kWh)"]
         )
 
-        # 분석 기간
         df = df[
             (df["날짜"] >= "2024-01-01") &
             (df["날짜"] <= "2025-12-31")
@@ -280,7 +273,6 @@ def load_ess(source_2024, source_2025):
         ignore_index=True
     )
 
-    # 날짜별 합계
     daily = (
         ess.groupby("날짜", as_index=False)
         .agg({
@@ -320,7 +312,6 @@ def load_temperature(source):
             + ", ".join(missing)
         )
 
-    # 대전 관측 지점 133
     df["지점"] = pd.to_numeric(
         df["지점"],
         errors="coerce"
@@ -353,7 +344,6 @@ def load_temperature(source):
         (df["월"] <= pd.Period("2025-12", freq="M"))
     ]
 
-    # 월별 평균기온
     monthly_temp = (
         df.groupby("월", as_index=False)
         ["평균기온"]
@@ -538,7 +528,7 @@ def regression_analysis(data, x_col, y_col):
 
 
 # =========================================================
-# 13. 산점도와 회귀 추세선 함수
+# 13. 산점도와 회귀 추세선 함수 (세로축 0부터 시작 설정)
 # =========================================================
 
 def make_scatter(data, y_col, title, y_title):
@@ -600,6 +590,10 @@ def make_scatter(data, y_col, title, y_title):
         title=title,
         xaxis_title="월평균기온 (℃)",
         yaxis_title=y_title,
+        yaxis=dict(
+            rangemode="tozero",
+            separatethousands=True
+        ),
         height=480,
         hovermode="closest"
     )
@@ -636,28 +630,28 @@ col4.metric(
 )
 
 st.caption(
-    "월별 평균기온과 ESS 일평균 충전량·방전량이 모두 존재하는 월만 분석했습니다."
+    "월별 평균기온과 ESS 월간 충전량·방전량이 모두 존재하는 월만 분석했습니다."
 )
 
 
 # =========================================================
-# 15. 온도와 충전량의 관계
+# 15. 온도와 충전량의 관계 (세로축: 월 충전량 합계)
 # =========================================================
 
-st.header("1. 🌡️ 온도와 ESS 충전량의 관계")
+st.header("1. 🌡️ 온도와 ESS 월간 충전량의 관계")
 
 st.write(
     """
-    평균기온과 ESS 일평균 충전량 사이의 관계를
+    평균기온과 ESS 월 충전량 합계 사이의 관계를
     산점도와 선형회귀 추세선으로 분석합니다.
     """
 )
 
 fig_charge, charge_result = make_scatter(
     monthly,
-    "일평균충전량",
-    "평균기온과 ESS 충전량의 관계",
-    "일평균 충전량 (kWh)"
+    "충전량합계",
+    "평균기온과 ESS 월 충전량 합계의 관계",
+    "월 충전량 합계 (kWh)"
 )
 
 if fig_charge is not None:
@@ -681,15 +675,15 @@ if fig_charge is not None:
 
     c3.metric(
         "회귀선 기울기",
-        f"{charge_result['slope']:.3f}"
+        f"{charge_result['slope']:,.3f}"
     )
 
     st.write(
         f"""
         **분석 결과**
 
-        기온이 1℃ 상승할 때 충전량의 회귀 추정값은
-        약 **{charge_result['slope']:.3f} kWh** 변하는 것으로 나타납니다.
+        기온이 1℃ 상승할 때 월 충전량 합계의 회귀 추정값은
+        약 **{charge_result['slope']:,.3f} kWh** 변하는 것으로 나타납니다.
 
         상관계수는 **{charge_result['correlation']:.3f}**입니다.
         """
@@ -697,23 +691,23 @@ if fig_charge is not None:
 
 
 # =========================================================
-# 16. 온도와 방전량의 관계
+# 16. 온도와 방전량의 관계 (세로축: 월 방전량 합계)
 # =========================================================
 
-st.header("2. 🌡️ 온도와 ESS 방전량의 관계")
+st.header("2. 🌡️ 온도와 ESS 월간 방전량의 관계")
 
 st.write(
     """
-    평균기온과 ESS 일평균 방전량 사이의 관계를
+    평균기온과 ESS 월 방전량 합계 사이의 관계를
     산점도와 선형회귀 추세선으로 분석합니다.
     """
 )
 
 fig_discharge, discharge_result = make_scatter(
     monthly,
-    "일평균방전량",
-    "평균기온과 ESS 방전량의 관계",
-    "일평균 방전량 (kWh)"
+    "방전량합계",
+    "평균기온과 ESS 월 방전량 합계의 관계",
+    "월 방전량 합계 (kWh)"
 )
 
 if fig_discharge is not None:
@@ -737,15 +731,15 @@ if fig_discharge is not None:
 
     c3.metric(
         "회귀선 기울기",
-        f"{discharge_result['slope']:.3f}"
+        f"{discharge_result['slope']:,.3f}"
     )
 
     st.write(
         f"""
         **분석 결과**
 
-        기온이 1℃ 상승할 때 방전량의 회귀 추정값은
-        약 **{discharge_result['slope']:.3f} kWh** 변하는 것으로 나타납니다.
+        기온이 1℃ 상승할 때 월 방전량 합계의 회귀 추정값은
+        약 **{discharge_result['slope']:,.3f} kWh** 변하는 것으로 나타납니다.
 
         상관계수는 **{discharge_result['correlation']:.3f}**입니다.
         """
@@ -753,14 +747,14 @@ if fig_discharge is not None:
 
 
 # =========================================================
-# 17. 월별 기온과 ESS 충전량·방전량 비교
+# 17. 월별 기온과 ESS 충전량·방전량 비교 (세로축: 월 합계)
 # =========================================================
 
 st.header("3. 📈 월별 기온과 ESS 충·방전량 추세")
 
 st.write(
     """
-    월별 평균기온과 ESS의 일평균 충전량 및 방전량을
+    월별 평균기온과 ESS의 월 충전량 합계 및 월 방전량 합계를
     하나의 그래프에서 비교합니다.
     """
 )
@@ -781,23 +775,23 @@ fig_month.add_trace(
     secondary_y=False
 )
 
-# 충전량
+# 월 충전량 합계
 fig_month.add_trace(
     go.Scatter(
         x=monthly["월표시"],
-        y=monthly["일평균충전량"],
-        name="일평균 충전량",
+        y=monthly["충전량합계"],
+        name="월 충전량 합계",
         mode="lines+markers"
     ),
     secondary_y=True
 )
 
-# 방전량
+# 월 방전량 합계
 fig_month.add_trace(
     go.Scatter(
         x=monthly["월표시"],
-        y=monthly["일평균방전량"],
-        name="일평균 방전량",
+        y=monthly["방전량합계"],
+        name="월 방전량 합계",
         mode="lines+markers"
     ),
     secondary_y=True
@@ -822,7 +816,9 @@ fig_month.update_yaxes(
 )
 
 fig_month.update_yaxes(
-    title_text="ESS 일평균 충전량·방전량 (kWh)",
+    title_text="ESS 월 충전량·방전량 합계 (kWh)",
+    rangemode="tozero",
+    separatethousands=True,
     secondary_y=True
 )
 
@@ -833,7 +829,7 @@ st.plotly_chart(
 
 
 # =========================================================
-# 18. 계절별 분석
+# 18. 계절별 분석 (세로축: 월 합계의 계절별 평균)
 # =========================================================
 
 st.header("4. 🍀 계절별 ESS 충전량과 방전량")
@@ -841,7 +837,7 @@ st.header("4. 🍀 계절별 ESS 충전량과 방전량")
 st.write(
     """
     봄, 여름, 가을, 겨울로 나누어
-    계절별 평균기온과 ESS 충전량 및 방전량을 비교합니다.
+    계절별 평균기온과 월간 ESS 충전량 및 방전량 평균을 비교합니다.
     """
 )
 
@@ -856,8 +852,8 @@ seasonal = (
     monthly.groupby("계절")
     .agg(
         평균기온=("평균기온", "mean"),
-        평균충전량=("일평균충전량", "mean"),
-        평균방전량=("일평균방전량", "mean")
+        평균충전량=("충전량합계", "mean"),
+        평균방전량=("방전량합계", "mean")
     )
     .reindex(season_order)
     .dropna()
@@ -872,7 +868,7 @@ fig_season.add_trace(
     go.Bar(
         x=seasonal["계절"],
         y=seasonal["평균충전량"],
-        name="평균 충전량"
+        name="월평균 충전량 합계"
     ),
     secondary_y=False
 )
@@ -881,7 +877,7 @@ fig_season.add_trace(
     go.Bar(
         x=seasonal["계절"],
         y=seasonal["평균방전량"],
-        name="평균 방전량"
+        name="월평균 방전량 합계"
     ),
     secondary_y=False
 )
@@ -911,7 +907,9 @@ fig_season.update_xaxes(
 )
 
 fig_season.update_yaxes(
-    title_text="일평균 충전량·방전량 (kWh)",
+    title_text="월평균 충전량·방전량 합계 (kWh)",
+    rangemode="tozero",
+    separatethousands=True,
     secondary_y=False
 )
 
@@ -939,7 +937,7 @@ st.dataframe(
 
 
 # =========================================================
-# 19. 상관관계 비교
+# 19. 상관관계 비교 (월 합계 기준)
 # =========================================================
 
 st.header("5. 🔍 온도와 ESS 충·방전량의 상관관계")
@@ -947,21 +945,21 @@ st.header("5. 🔍 온도와 ESS 충·방전량의 상관관계")
 correlation_df = monthly[
     [
         "평균기온",
-        "일평균충전량",
-        "일평균방전량"
+        "충전량합계",
+        "방전량합계"
     ]
 ].corr()
 
 correlation_df.index = [
     "평균기온",
-    "충전량",
-    "방전량"
+    "월 충전량 합계",
+    "월 방전량 합계"
 ]
 
 correlation_df.columns = [
     "평균기온",
-    "충전량",
-    "방전량"
+    "월 충전량 합계",
+    "월 방전량 합계"
 ]
 
 st.write(
@@ -993,7 +991,7 @@ fig_corr = go.Figure(
 )
 
 fig_corr.update_layout(
-    title="ESS 충·방전량과 평균기온의 상관관계",
+    title="ESS 월간 충·방전량 합계와 평균기온의 상관관계",
     height=430
 )
 
@@ -1013,10 +1011,10 @@ with st.expander("📋 분석에 사용한 월별 데이터 확인"):
         [
             "월표시",
             "평균기온",
-            "일평균충전량",
-            "일평균방전량",
             "충전량합계",
             "방전량합계",
+            "일평균충전량",
+            "일평균방전량",
             "관측일수",
             "계절"
         ]
@@ -1025,10 +1023,10 @@ with st.expander("📋 분석에 사용한 월별 데이터 확인"):
     display_df.columns = [
         "연월",
         "평균기온(℃)",
-        "일평균 충전량(kWh)",
-        "일평균 방전량(kWh)",
         "월 충전량 합계(kWh)",
         "월 방전량 합계(kWh)",
+        "일평균 충전량(kWh)",
+        "일평균 방전량(kWh)",
         "관측일수",
         "계절"
     ]
@@ -1060,15 +1058,15 @@ with st.expander("📌 데이터 처리 및 분석 기준"):
         **3. 데이터 처리**
 
         - ESS 일별 충전량과 방전량을 날짜별로 정리
-        - ESS 데이터를 월별 일평균값과 월 합계로 집계
+        - ESS 데이터를 월 합계(kWh)로 집계하여 세로축 기준으로 사용
         - 기온 데이터는 월평균기온 사용
         - 연월을 기준으로 두 데이터를 결합
 
         **4. 분석 방법**
 
-        - 회귀분석: 온도와 충전량·방전량의 추세 확인
+        - 회귀분석: 온도와 월간 충전량·방전량 합계의 추세 확인
         - 연관분석: 피어슨 상관계수 계산
-        - 계절별 비교: 봄·여름·가을·겨울의 평균값 비교
+        - 계절별 비교: 봄·여름·가을·겨울의 월평균 합계 비교
 
         **5. 주의 사항**
 
