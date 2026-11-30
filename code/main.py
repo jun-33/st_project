@@ -114,20 +114,24 @@ with st.expander("📁 데이터 파일 업로드 및 확인"):
 # 4. CSV 읽기
 # =========================================================
 
+
 def read_csv_flexible(source):
 
     encodings = [
         "utf-8-sig",
         "cp949",
         "euc-kr",
+        "utf-16",
+        "utf-16-le",
         "utf-8"
     ]
 
     last_error = None
 
     for encoding in encodings:
-
         try:
+            if hasattr(source, "seek"):
+                source.seek(0)
 
             df = pd.read_csv(
                 source,
@@ -139,14 +143,11 @@ def read_csv_flexible(source):
             return df
 
         except Exception as e:
-
             last_error = e
 
-            if hasattr(source, "seek"):
-                source.seek(0)
-
     raise ValueError(
-        f"CSV 파일을 읽을 수 없습니다: {last_error}"
+        f"CSV 파일을 읽을 수 없습니다. "
+        f"인코딩을 확인해 주세요. 마지막 오류: {last_error}"
     )
 
 
