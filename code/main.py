@@ -383,6 +383,27 @@ if (
 
 try:
 
+    # 원본 CSV의 행·열 수 확인
+    raw_ess_2024 = read_csv_flexible(source_2024)
+    raw_ess_2025 = read_csv_flexible(source_2025)
+    raw_temperature = read_csv_flexible(source_temp)
+
+    ess_2024_rows = len(raw_ess_2024)
+    ess_2025_rows = len(raw_ess_2025)
+    ess_2024_cols = len(raw_ess_2024.columns)
+    ess_2025_cols = len(raw_ess_2025.columns)
+    temp_rows = len(raw_temperature)
+    temp_cols = len(raw_temperature.columns)
+
+    daejeon_2024_rows = (
+        raw_ess_2024["지역"].astype(str).str.contains("대전", na=False).sum()
+        if "지역" in raw_ess_2024.columns else 0
+    )
+    daejeon_2025_rows = (
+        raw_ess_2025["지역"].astype(str).str.contains("대전", na=False).sum()
+        if "지역" in raw_ess_2025.columns else 0
+    )
+
     daily_ess = load_ess(
         source_2024,
         source_2025
@@ -633,6 +654,83 @@ st.caption(
     "월별 평균기온과 ESS 월간 충전량·방전량이 모두 존재하는 월만 분석했습니다."
 )
 
+with st.expander("📚 데이터 출처 및 원본 데이터 규모", expanded=True):
+    st.markdown(
+        """
+        - ESS 자료: [공공데이터포털 - 한국전력거래소 지역별 ESS 일단위 충전 및 방전 실적](https://www.data.go.kr/data/15119066/fileData.do)
+        - 기온 자료: 기상청 기상자료개방포털에서 내려받은 대전 관측 지점(133번) 월평균기온 자료
+        - 분석 기간: 2024년 1월~2025년 12월
+        """
+    )
+    source_table = pd.DataFrame({
+        "자료": ["ESS 2024년 원본", "ESS 2025년 원본", "기온 원본"],
+        "행 수": [ess_2024_rows, ess_2025_rows, temp_rows],
+        "열 수": [ess_2024_cols, ess_2025_cols, temp_cols]
+    })
+    st.dataframe(source_table, use_container_width=True, hide_index=True)
+    st.write(
+        f"대전 지역 ESS 원본 행 수: 2024년 {daejeon_2024_rows:,}행, "
+        f"2025년 {daejeon_2025_rows:,}행"
+    )
+    st.caption(
+        "원본 ESS CSV에는 여러 지역의 자료가 포함되어 있으므로, "
+        "대전 지역을 선택한 뒤 날짜별로 충전량과 방전량을 합산했습니다."
+    )
+
+with st.expander("🧹 데이터 전처리 및 품질 확인"):
+    # IQR 기준으로 이상치 후보만 표시하고 실제 측정값은 삭제하거나 수정하지 않음
+    def count_iqr_candidates(series):
+        values = pd.to_numeric(series, errors="coerce").dropna()
+        if len(values) < 4:
+            return 0
+        q1 = values.quantile(0.25)
+        q3 = values.quantile(0.75)
+        iqr = q3 - q1
+        lower = q1 - 1.5 * iqr
+        upper = q3 + 1.5 * iqr
+        return int(((values < lower) | (values > upper)).sum())
+
+    charge_iqr_candidates = count_iqr_candidates(daily_ess["충전량"])
+    discharge_iqr_candidates = count_iqr_candidates(daily_ess["방전량"])
+
+    preprocessing_table = pd.DataFrame({
+        "확인 항목": [
+            "대전 ESS 날짜별 데이터",
+            "월별 ESS 데이터",
+            "기온 데이터(대전 133번)",
+            "기온과 ESS가 모두 존재하는 월",
+            "충전량이 0인 날짜",
+            "방전량이 0인 날짜",
+            "충전량 이상치 후보(IQR)",
+            "방전량 이상치 후보(IQR)",
+            "월별 분석 데이터의 결측값"
+        ],
+        "확인 결과": [
+            f"{len(daily_ess):,}행",
+            f"{len(monthly_ess):,}개월",
+            f"{len(temperature):,}개월",
+            f"{len(monthly):,}개월",
+            f"{(daily_ess['충전량'] == 0).sum():,}건",
+            f"{(daily_ess['방전량'] == 0).sum():,}건",
+            f"{charge_iqr_candidates:,}건",
+            f"{discharge_iqr_candidates:,}건",
+            f"{int(monthly[['평균기온', '충전량합계', '방전량합계']].isna().sum().sum()):,}개"
+        ]
+    })
+    st.dataframe(preprocessing_table, use_container_width=True, hide_index=True)
+    st.markdown(
+        """
+        **전처리 방법**
+        - 지역 열에서 대전 자료만 선택하고 거래일을 날짜 형식으로 변환했습니다.
+        - 일별 충전량과 방전량을 월별 합계로 집계했습니다.
+        - 기온 자료에서 관측 지점 133번(대전)을 선택하고 연월을 월 단위로 변환했습니다.
+        - 연월을 기준으로 ESS와 기온 자료를 결합했습니다.
+        - 충전량·방전량의 0은 실제 관측값일 수 있으므로 임의로 결측치로 바꾸거나 삭제하지 않았습니다.
+        - IQR(사분위 범위)의 1.5배 기준으로 이상치 후보를 세었지만, 실제 값일 가능성이 있어 삭제하거나 상한값으로 대체하지 않았습니다.
+        - 결합 후 분석에 필요한 값이 모두 존재하는 월을 분석에 사용했습니다.
+        """
+    )
+
 
 # =========================================================
 # 15. 온도와 충전량의 관계 (세로축: 월 충전량 합계)
@@ -676,6 +774,11 @@ if fig_charge is not None:
     c3.metric(
         "회귀선 기울기",
         f"{charge_result['slope']:,.3f}"
+    )
+
+    st.info(
+        f"회귀식: 월 충전량 = {charge_result['slope']:,.3f} × "
+        f"평균기온 + ({charge_result['intercept']:,.3f})"
     )
 
     st.write(
@@ -732,6 +835,11 @@ if fig_discharge is not None:
     c3.metric(
         "회귀선 기울기",
         f"{discharge_result['slope']:,.3f}"
+    )
+
+    st.info(
+        f"회귀식: 월 방전량 = {discharge_result['slope']:,.3f} × "
+        f"평균기온 + ({discharge_result['intercept']:,.3f})"
     )
 
     st.write(
@@ -1002,7 +1110,110 @@ st.plotly_chart(
 
 
 # =========================================================
-# 20. 원본 분석 데이터
+# 20. 기준 모델과 선형회귀 모델 평가
+# =========================================================
+
+st.header("6. 🧪 기준 모델과 선형회귀 모델 성능 비교")
+
+st.write(
+    "시간 순서를 유지하여 앞의 18개월을 학습 데이터, 마지막 6개월을 "
+    "평가 데이터로 나누고 기준 모델과 선형회귀 모델의 예측 오차를 비교합니다."
+)
+
+if len(monthly) >= 8:
+    split_index = max(2, int(len(monthly) * 0.75))
+    train_data = monthly.iloc[:split_index].copy()
+    test_data = monthly.iloc[split_index:].copy()
+
+    def evaluate_models(train_df, test_df, target_col):
+        x_train = train_df["평균기온"].to_numpy(dtype=float)
+        y_train = train_df[target_col].to_numpy(dtype=float)
+        x_test = test_df["평균기온"].to_numpy(dtype=float)
+        y_test = test_df[target_col].to_numpy(dtype=float)
+
+        # 기준 모델: 학습 데이터의 종속변수 평균을 예측값으로 사용
+        baseline_pred = np.full(len(y_test), np.mean(y_train))
+
+        # 후보 모델: 학습 데이터로 단순 선형회귀 학습
+        if np.std(x_train) == 0:
+            linear_pred = np.full(len(y_test), np.mean(y_train))
+            equation = "학습 데이터의 기온 변화가 없어 평균값 사용"
+        else:
+            slope, intercept = np.polyfit(x_train, y_train, 1)
+            linear_pred = slope * x_test + intercept
+            equation = f"y = {slope:,.3f}x + ({intercept:,.3f})"
+
+        def metrics(y_true, y_pred):
+            mae = float(np.mean(np.abs(y_true - y_pred)))
+            rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
+            denominator = float(np.sum((y_true - np.mean(y_true)) ** 2))
+            r2 = (
+                float(1 - np.sum((y_true - y_pred) ** 2) / denominator)
+                if denominator != 0 else np.nan
+            )
+            return mae, rmse, r2
+
+        baseline_scores = metrics(y_test, baseline_pred)
+        linear_scores = metrics(y_test, linear_pred)
+
+        result_table = pd.DataFrame({
+            "모델": ["기준 모델(학습 평균)", "선형회귀 모델"],
+            "MAE(kWh)": [baseline_scores[0], linear_scores[0]],
+            "RMSE(kWh)": [baseline_scores[1], linear_scores[1]],
+            "R²": [baseline_scores[2], linear_scores[2]]
+        })
+
+        return result_table, equation, len(train_df), len(test_df)
+
+    charge_eval, charge_equation, train_count, test_count = evaluate_models(
+        train_data, test_data, "충전량합계"
+    )
+    discharge_eval, discharge_equation, _, _ = evaluate_models(
+        train_data, test_data, "방전량합계"
+    )
+
+    st.caption(
+        f"학습 데이터: {train_count}개월({train_data['월표시'].iloc[0]}~"
+        f"{train_data['월표시'].iloc[-1]}) / "
+        f"평가 데이터: {test_count}개월({test_data['월표시'].iloc[0]}~"
+        f"{test_data['월표시'].iloc[-1]})"
+    )
+
+    st.subheader("충전량 예측 성능")
+    st.dataframe(
+        charge_eval.style.format({
+            "MAE(kWh)": "{:,.2f}",
+            "RMSE(kWh)": "{:,.2f}",
+            "R²": "{:.3f}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+    st.caption(f"학습 데이터로 만든 회귀식: {charge_equation}")
+
+    st.subheader("방전량 예측 성능")
+    st.dataframe(
+        discharge_eval.style.format({
+            "MAE(kWh)": "{:,.2f}",
+            "RMSE(kWh)": "{:,.2f}",
+            "R²": "{:.3f}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+    st.caption(f"학습 데이터로 만든 회귀식: {discharge_equation}")
+
+    st.info(
+        "MAE와 RMSE는 작을수록 예측 오차가 작습니다. "
+        "평가 데이터가 6개월로 적기 때문에 성능 수치는 참고용으로 해석해야 합니다. "
+        "앞서 표시한 전체 데이터 회귀 추세선과 여기의 평가는 목적이 다릅니다."
+    )
+else:
+    st.warning("모델 평가를 위해서는 월별 데이터가 최소 8개월 이상 필요합니다.")
+
+
+# =========================================================
+# 21. 원본 분석 데이터
 # =========================================================
 
 with st.expander("📋 분석에 사용한 월별 데이터 확인"):
@@ -1039,7 +1250,7 @@ with st.expander("📋 분석에 사용한 월별 데이터 확인"):
 
 
 # =========================================================
-# 21. 데이터 처리 기준
+# 22. 데이터 처리 기준
 # =========================================================
 
 with st.expander("📌 데이터 처리 및 분석 기준"):
@@ -1067,6 +1278,9 @@ with st.expander("📌 데이터 처리 및 분석 기준"):
         - 회귀분석: 온도와 월간 충전량·방전량 합계의 추세 확인
         - 연관분석: 피어슨 상관계수 계산
         - 계절별 비교: 봄·여름·가을·겨울의 월평균 합계 비교
+        - 모델 평가: 앞 기간으로 학습하고 마지막 기간으로 평가
+        - 기준 모델: 학습 데이터의 평균값을 예측값으로 사용
+        - 후보 모델: 월평균기온을 입력값으로 하는 단순 선형회귀
 
         **5. 주의 사항**
 
