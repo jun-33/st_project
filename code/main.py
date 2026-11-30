@@ -1,4 +1,4 @@
-
+import io
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -115,41 +115,37 @@ with st.expander("📁 데이터 파일 업로드 및 확인"):
 # =========================================================
 
 
+
 def read_csv_flexible(source):
 
-    encodings = [
-        "utf-8-sig",
-        "cp949",
-        "euc-kr",
-        "utf-16",
-        "utf-16-le",
-        "utf-8"
-    ]
+    # 파일 내용을 바이트로 읽기
+    if hasattr(source, "getvalue"):
+        raw_data = source.getvalue()
+    else:
+        raw_data = Path(source).read_bytes()
 
-    last_error = None
+    # 실제 파일 인코딩에 맞춰 읽기
+    for encoding in ["utf-8-sig", "cp949", "euc-kr"]:
 
-    for encoding in encodings:
         try:
-            if hasattr(source, "seek"):
-                source.seek(0)
+            text = raw_data.decode(encoding)
 
             df = pd.read_csv(
-                source,
-                encoding=encoding
+                io.StringIO(text)
             )
 
-            df.columns = df.columns.astype(str).str.strip()
+            df.columns = (
+                df.columns.astype(str).str.strip()
+            )
 
             return df
 
-        except Exception as e:
-            last_error = e
+        except (UnicodeDecodeError, pd.errors.ParserError):
+            continue
 
     raise ValueError(
-        f"CSV 파일을 읽을 수 없습니다. "
-        f"인코딩을 확인해 주세요. 마지막 오류: {last_error}"
+        "CSV 파일의 인코딩 또는 형식을 확인해 주세요."
     )
-
 
 # =========================================================
 # 5. 날짜 및 숫자 변환 함수
